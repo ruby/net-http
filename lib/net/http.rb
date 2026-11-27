@@ -622,6 +622,10 @@ module Net   #:nodoc:
   #   Returns the proxy user name.
   # - {:proxy_user=}[rdoc-ref:Net::HTTP#proxy_user=]:
   #   Sets the proxy user.
+  # - {#proxy_use_ssl?}[rdoc-ref:Net::HTTP#proxy_use_ssl?]:
+  #   Returns whether TLS is used for connection to the proxy server.
+  # - {:proxy_use_ssl=}[rdoc-ref:Net::HTTP#proxy_use_ssl=]:
+  #   Sets whether TLS is used for connection to the proxy server.
   #
   # === Security
   #
@@ -1100,7 +1104,7 @@ module Net   #:nodoc:
     # For proxy-defining arguments +p_addr+ through +p_no_proxy+,
     # see {Proxy Server}[rdoc-ref:Net::HTTP@Proxy+Server].
     #
-    def HTTP.new(address, port = nil, p_addr = :ENV, p_port = nil, p_user = nil, p_pass = nil, p_no_proxy = nil)
+    def HTTP.new(address, port = nil, p_addr = :ENV, p_port = nil, p_user = nil, p_pass = nil, p_no_proxy = nil, p_use_ssl = false)
       http = super address, port
 
       if proxy_class? then # from Net::HTTP::Proxy()
@@ -1120,6 +1124,7 @@ module Net   #:nodoc:
         http.proxy_port    = p_port || default_port
         http.proxy_user    = p_user
         http.proxy_pass    = p_pass
+        http.proxy_use_ssl = p_use_ssl
       end
 
       http
@@ -1188,6 +1193,7 @@ module Net   #:nodoc:
       @proxy_port     = nil
       @proxy_user     = nil
       @proxy_pass     = nil
+      @proxy_use_ssl  = false
 
       @use_ssl = false
       @ssl_context = nil
@@ -1322,6 +1328,10 @@ module Net   #:nodoc:
     # Sets the proxy password;
     # see {Proxy Server}[rdoc-ref:Net::HTTP@Proxy+Server].
     attr_writer :proxy_pass
+
+    # Sets whether TLS is used for the connection to the proxy server;
+    # see {Proxy Server}[rdoc-ref:Net::HTTP@Proxy+Server].
+    attr_writer :proxy_use_ssl
 
     # Returns the IP address for the connection.
     #
@@ -1559,6 +1569,15 @@ module Net   #:nodoc:
 
     private_constant :IPV4_ADDRESS, :IPV6_ADDRESS
 
+    def ssl_use_sni_for?(address)
+      case address
+      when IPV4_ADDRESS, IPV6_ADDRESS
+        return false
+      end
+      true
+    end
+    private :ssl_use_sni_for?
+
     # Sets or returns the path to a CA certification file in PEM format.
     attr_accessor :ca_file
 
@@ -1682,32 +1701,33 @@ module Net   #:nodoc:
     private :do_start
 
     def connect
-      if use_ssl?
+      if use_ssl? || proxy_use_ssl?
         # reference early to load OpenSSL before connecting,
         # as OpenSSL may take time to load.
-        @ssl_context = OpenSSL::SSL::SSLContext.new
+        OpenSSL
       end
 
-      if proxy? then
-        conn_addr = proxy_address
-        conn_port = proxy_port
-      else
-        conn_addr = conn_address
-        conn_port = port
-      end
-
-      debug "opening connection to #{conn_addr}:#{conn_port}..."
-      begin
-        s = timeouted_connect(conn_addr, conn_port)
-      rescue => e
-        if (defined?(IO::TimeoutError) && e.is_a?(IO::TimeoutError)) || e.is_a?(Errno::ETIMEDOUT)  # for compatibility with previous versions
-          e = Net::OpenTimeout.new(e)
+      if proxy?
+        debug "opening connection to proxy server #{proxy_address}:#{proxy_port}..."
+        s = timeouted_connect(proxy_address, proxy_port)
+        if proxy_use_ssl?
+          debug "starting SSL for #{proxy_address}:#{proxy_port}..."
+          s = OpenSSL::SSL::SSLSocket.new(s, proxy_ssl_context)
+          s.sync_close = true
+          s.hostname = proxy_address if ssl_use_sni_for?(proxy_address)
+          ssl_socket_connect(s, @open_timeout)
+          if proxy_ssl_context.verify_mode != OpenSSL::SSL::VERIFY_NONE &&
+              !ssl_use_sni_for?(proxy_address)
+            s.post_connection_check(proxy_address)
+          end
+          debug "SSL established to proxy server, " \
+            "protocol: #{s.ssl_version}, cipher: #{s.cipher[0]}"
         end
-        raise e, "Failed to open TCP connection to " +
-          "#{conn_addr}:#{conn_port} (#{e.message})"
+      else
+        debug "opening connection to #{conn_address}:#{port}..."
+        s = timeouted_connect(conn_address, port)
       end
-      s.setsockopt(Socket::IPPROTO_TCP, Socket::TCP_NODELAY, 1)
-      debug "opened"
+
       if use_ssl?
         if proxy?
           plain_sock = BufferedIO.new(s, read_timeout: @read_timeout,
@@ -1742,6 +1762,7 @@ module Net   #:nodoc:
             end
           end
         end
+        @ssl_context = OpenSSL::SSL::SSLContext.new
         @ssl_context.set_params(ssl_parameters)
         unless @ssl_context.session_cache_mode.nil? # a dummy method on JRuby
           @ssl_context.session_cache_mode =
@@ -1757,18 +1778,17 @@ module Net   #:nodoc:
         verify_hostname = @ssl_context.verify_hostname
 
         # Server Name Indication (SNI) RFC 3546/6066
-        case @address
-        when IPV4_ADDRESS, IPV6_ADDRESS
+        if ssl_use_sni_for?(@address)
+          ssl_host_address = @address
+        else
           # don't set SNI, as IP addresses in SNI is not valid
           # per RFC 6066, section 3.
 
           # Avoid openssl warning
           @ssl_context.verify_hostname = false
-        else
-          ssl_host_address = @address
         end
 
-        debug "starting SSL for #{conn_addr}:#{conn_port}..."
+        debug "starting SSL for #{conn_address}:#{port}..."
         s = OpenSSL::SSL::SSLSocket.new(s, @ssl_context)
         s.sync_close = true
         s.hostname = ssl_host_address if s.respond_to?(:hostname=) && ssl_host_address
@@ -1783,6 +1803,7 @@ module Net   #:nodoc:
         end
         debug "SSL established, protocol: #{s.ssl_version}, cipher: #{s.cipher[0]}"
       end
+
       @socket = BufferedIO.new(s, read_timeout: @read_timeout,
                                write_timeout: @write_timeout,
                                continue_timeout: @continue_timeout,
@@ -1809,13 +1830,22 @@ module Net   #:nodoc:
     private_constant :TCP_SOCKET_NEW_HAS_OPEN_TIMEOUT
 
     def timeouted_connect(conn_addr, conn_port)
-      if TCP_SOCKET_NEW_HAS_OPEN_TIMEOUT
+      s = if TCP_SOCKET_NEW_HAS_OPEN_TIMEOUT
         TCPSocket.open(conn_addr, conn_port, @local_host, @local_port, open_timeout: @open_timeout)
       else
         Timeout.timeout(@open_timeout, Net::OpenTimeout) {
           TCPSocket.open(conn_addr, conn_port, @local_host, @local_port)
         }
       end
+      s.setsockopt(Socket::IPPROTO_TCP, Socket::TCP_NODELAY, 1)
+      s
+    rescue => e
+      s&.close
+      if (defined?(IO::TimeoutError) && e.is_a?(IO::TimeoutError)) || e.is_a?(Errno::ETIMEDOUT)  # for compatibility with previous versions
+        e = Net::OpenTimeout.new(e)
+      end
+      raise e, "Failed to open TCP connection to " +
+        "#{conn_addr}:#{conn_port} (#{e.message})"
     end
     private :timeouted_connect
 
@@ -1957,6 +1987,26 @@ module Net   #:nodoc:
       else
         @proxy_pass
       end
+    end
+
+    # Returns whether TLS is used for the connection to the proxy server;
+    # see {Proxy Server}[rdoc-ref:Net::HTTP@Proxy+Server].
+    def proxy_use_ssl?
+      if @proxy_from_env
+        proxy_uri&.scheme == "https"
+      else
+        @proxy_use_ssl
+      end
+    end
+
+    # Returns the OpenSSL::SSL::SSLContext object used for SSL/TLS sessions
+    # with the proxy server.
+    def proxy_ssl_context # :nodoc:
+      @proxy_ssl_context ||= (
+        ctx = OpenSSL::SSL::SSLContext.new
+        ctx.set_params
+        ctx
+      )
     end
 
     alias proxyaddr proxy_address   #:nodoc: obsolete
