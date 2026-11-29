@@ -382,6 +382,30 @@ EOS
     assert_equal Encoding::ASCII_8BIT, body.encoding
   end
 
+  def test_read_body_body_encoding_true_with_valueless_content_type_parameter
+    body = "hello"
+    io = dummy_io(<<EOS)
+HTTP/1.1 200 OK
+Connection: close
+Content-Length: #{body.bytesize}
+Content-Type: text/plain; charset
+
+#{body}
+EOS
+
+    res = Net::HTTPResponse.read_new(io)
+    res.body_encoding = true
+
+    read = nil
+
+    res.reading_body io, true do
+      read = res.read_body
+    end
+
+    assert_equal "hello", read
+    assert_equal({}, res.type_params)
+  end
+
   def test_read_body_body_encoding_true_with_utf8_content_type_header
     body = "hello\u1234"
     io = dummy_io(<<EOS)
