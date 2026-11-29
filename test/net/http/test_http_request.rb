@@ -144,4 +144,50 @@ class HTTPRequestTest < Test::Unit::TestCase
     assert_match(/Transfer-Encoding: chunked/i, header)
     assert_no_match(/Content-Length/i, header)
   end
+
+  def exec_to_pipe(req)
+    r, w = IO.pipe
+    w.define_singleton_method(:continue_timeout) { nil }
+    error = nil
+    begin
+      req.exec(w, '1.1', '/')
+    rescue ArgumentError
+      error = $!
+    ensure
+      w.close
+    end
+    [error, r.read]
+  ensure
+    r.close if r && !r.closed?
+  end
+
+  def test_body_stream_matches_content_length
+    req = Net::HTTP::Post.new('/')
+    req.body_stream = StringIO.new('hello')
+    req.content_length = 5
+
+    error, captured = exec_to_pipe(req)
+    assert_nil error
+    assert_equal 'hello', captured.split("\r\n\r\n", 2).last
+  end
+
+  def test_body_stream_longer_than_content_length_is_not_written
+    req = Net::HTTP::Post.new('/')
+    req.body_stream = StringIO.new("AAAAA" + "GET /admin HTTP/1.1\r\n\r\n")
+    req.content_length = 5
+
+    error, captured = exec_to_pipe(req)
+    assert_kind_of ArgumentError, error
+    assert_equal 'AAAAA', captured.split("\r\n\r\n", 2).last
+    assert_not_match(/GET \/admin/, captured)
+  end
+
+  def test_body_stream_shorter_than_content_length
+    req = Net::HTTP::Post.new('/')
+    req.body_stream = StringIO.new('ab')
+    req.content_length = 5
+
+    error, _captured = exec_to_pipe(req)
+    assert_kind_of ArgumentError, error
+  end
 end
