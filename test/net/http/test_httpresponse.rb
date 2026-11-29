@@ -166,6 +166,16 @@ EOS
     end
   end
 
+  def test_chunk_terminator_must_be_crlf
+    io = dummy_io("HTTP/1.1 200 OK\nConnection: close\nTransfer-Encoding: chunked\n\n" \
+                  "5\nhelloXX0\n\n")
+    res = Net::HTTPResponse.read_new(io)
+    e = assert_raise(Net::HTTPBadResponse) do
+      res.reading_body(io, true) {}
+    end
+    assert_match(/wrong chunk terminator/, e.message)
+  end
+
   def test_read_body_chunked_is_final_transfer_coding
     io = dummy_io(<<EOS)
 HTTP/1.1 200 OK
