@@ -314,8 +314,33 @@ class Net::HTTPGenericRequest
       IO.copy_stream(f, chunker)
       chunker.finish
     else
-      IO.copy_stream(f, sock)
+      # Copy only the announced length. Bytes past it would sit on a
+      # keep-alive socket and be parsed as the next request (net-http#376).
+      expected = content_length()
+      copied = IO.copy_stream(f, sock, expected)
+      if copied != expected || body_stream_has_more?(f)
+        raise ArgumentError,
+          "body stream length does not match Content-Length (#{expected})"
+      end
     end
+  end
+
+  # True when +io+ already has another byte after +content_length+ bytes
+  # were copied. A pipe that has not produced that byte yet is not treated
+  # as longer: reading it would block, and the surplus was not written.
+  def body_stream_has_more?(io)
+    if io.respond_to?(:read_nonblock)
+      extra = io.read_nonblock(1, exception: false)
+      return false if extra.nil? || extra == :wait_readable
+      return !extra.empty? if extra.is_a?(String)
+      false
+    elsif io.respond_to?(:eof?)
+      !io.eof?
+    else
+      false
+    end
+  rescue EOFError, IO::WaitReadable, Errno::EAGAIN, Errno::EWOULDBLOCK
+    false
   end
 
   def send_request_with_body_data(sock, ver, path, params)
