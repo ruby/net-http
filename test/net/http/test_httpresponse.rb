@@ -31,6 +31,22 @@ EOS
     assert_equal 'response header too large', e.message
   end
 
+  def test_eof_before_the_end_of_the_headers_is_a_protocol_error
+    io = dummy_io("HTTP/1.1 200 OK\nContent-Type: application/json\n")
+    e = assert_raise(Net::HTTPBadResponse) do
+      Net::HTTPResponse.read_new(io)
+    end
+    assert_equal 'end of file reached before the end of the headers', e.message
+  end
+
+  def test_eof_in_the_middle_of_a_header_line_is_a_protocol_error
+    io = dummy_io("HTTP/1.1 200 OK\nX-Classification: malic")
+    e = assert_raise(Net::HTTPBadResponse) do
+      Net::HTTPResponse.read_new(io)
+    end
+    assert_equal 'end of file reached before the end of the headers', e.message
+  end
+
   def test_response_header_within_limit
     big_value = 'a' * (Net::HTTPHeader::MAX_FIELD_LENGTH - 100)
     count = (Net::HTTPResponse::MAX_RESPONSE_HEADER_LENGTH / big_value.bytesize) - 1
