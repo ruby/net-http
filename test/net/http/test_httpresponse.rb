@@ -876,6 +876,21 @@ EOS
     assert_not_same  uri, response.uri
   end
 
+  def test_status_line_without_version
+    io = dummy_io(<<EOS)
+HTTP 200 OK
+Content-Length: 5
+Connection: close
+
+hello
+EOS
+
+    e = assert_raise(Net::HTTPBadResponse) do
+      Net::HTTPResponse.read_new(io)
+    end
+    assert_match(/wrong status line/, e.message)
+  end
+
   def test_ensure_zero_space_does_not_regress
     io = dummy_io(<<EOS)
 HTTP/1.1 200OK
