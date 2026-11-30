@@ -273,6 +273,16 @@ class TestNetHTTP < Test::Unit::TestCase
     RUBY
   end
 
+  def test_chunker_skips_empty_writes
+    out = StringIO.new(+'')
+    chunker = Net::HTTPGenericRequest::Chunker.new(out)
+    chunker.write('')
+    chunker.write('ab')
+    chunker.write('')
+    chunker.finish
+    assert_equal "2\r\nab\r\n0\r\n\r\n", out.string
+  end
+
 end
 
 module TestNetHTTP_version_1_1_methods

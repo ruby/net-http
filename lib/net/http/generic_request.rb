@@ -281,6 +281,7 @@ class Net::HTTPGenericRequest
     def write(buf)
       # avoid memcpy() of buf, buf can huge and eat memory bandwidth
       rv = buf.bytesize
+      return rv if rv == 0
       @sock.write("#{rv.to_s(16)}\r\n", buf, "\r\n")
       rv
     end
