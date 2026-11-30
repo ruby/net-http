@@ -957,12 +957,57 @@ __EOM__
           /^Content-Disposition: form-data; name="file"; filename="#{filename}"\r\n/,
           header)
         assert_equal(expected, body)
+      }
+    }
+  end
 
-        # TODO: test with chunked
-        # data.each{|k,v|v.rewind rescue nil}
-        # req['Transfer-Encoding'] = 'chunked'
-        # res = http.request req
-        # assert_equal(expected, res.body)
+  def test_set_form_chunked_with_files
+    require 'tempfile'
+    Tempfile.create('ruby-test') {|empty|
+      Tempfile.create('ruby-test') {|file|
+        file.binmode
+        file << "skipped" << $test_net_http_data
+        file.rewind
+        file.read(7)
+        string_io = StringIO.new("skipped data")
+        string_io.read(8)
+        data = [
+          ['empty', empty, {filename: 'a'}],
+          ['file', file, {filename: 'b'}],
+          ['string_io', string_io, {filename: 'c'}],
+          ['after', 'value'],
+        ]
+        expected = <<"__EOM__".gsub(/\n/, "\r\n")
+--<boundary>
+Content-Disposition: form-data; name="empty"; filename="a"
+Content-Type: application/octet-stream
+
+
+--<boundary>
+Content-Disposition: form-data; name="file"; filename="b"
+Content-Type: application/octet-stream
+
+<data>
+--<boundary>
+Content-Disposition: form-data; name="string_io"; filename="c"
+Content-Type: application/octet-stream
+
+data
+--<boundary>
+Content-Disposition: form-data; name="after"
+
+value
+--<boundary>--
+__EOM__
+        expected.sub!(/<data>/, $test_net_http_data)
+        start {|http|
+          @server.mount('/', lambda {|req, res| res.body = req.body })
+          req = Net::HTTP::Post.new('/')
+          req['Transfer-Encoding'] = 'chunked'
+          req.set_form(data, 'multipart/form-data', boundary: 'BOUNDARY')
+          res = http.request req
+          assert_equal(expected.gsub(/<boundary>/, 'BOUNDARY'), res.body)
+        }
       }
     }
   end

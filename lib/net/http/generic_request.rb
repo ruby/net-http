@@ -376,17 +376,8 @@ class Net::HTTPGenericRequest
         if !out.respond_to?(:write) || !value.respond_to?(:read)
           # if +out+ is not an IO or +value+ is not an IO
           buf << (value.respond_to?(:read) ? value.read : value)
-        elsif value.respond_to?(:size) && chunked_p
-          # if +out+ is an IO and +value+ is a File, use IO.copy_stream
-          flush_buffer(out, buf, chunked_p)
-          size = value.size
-          if size > 0
-            out << "%x\r\n" % size
-            IO.copy_stream(value, out)
-            out << "\r\n"
-          end
         else
-          # +out+ is an IO, and +value+ is not a File but an IO
+          # +out+ is an IO, and +value+ is an IO
           flush_buffer(out, buf, chunked_p)
           1 while flush_buffer(out, value.read(4096), chunked_p)
         end
