@@ -331,7 +331,9 @@ class Net::HTTPGenericRequest
     if chunked?
       delete 'Content-Length'   # chunked framing is authoritative; never emit both (smuggling)
       write_header sock, ver, path
-      encode_multipart_form_data(sock, params, opt)
+      chunker = Chunker.new(sock)
+      encode_multipart_form_data(chunker, params, opt)
+      chunker.finish
     else
       require 'tempfile'
       file = Tempfile.new('multipart')
@@ -353,7 +355,6 @@ class Net::HTTPGenericRequest
     if /[\r\n]/.match?(boundary.to_s)
       raise ArgumentError, "multipart boundary cannot include CR/LF"
     end
-    chunked_p = chunked?
 
     buf = +''
     params.each do |key, value, h={}|
@@ -378,8 +379,10 @@ class Net::HTTPGenericRequest
           buf << (value.respond_to?(:read) ? value.read : value)
         else
           # +out+ is an IO, and +value+ is an IO
-          flush_buffer(out, buf, chunked_p)
-          1 while flush_buffer(out, value.read(4096), chunked_p)
+          flush_buffer(out, buf)
+          while (chunk = value.read(4096))
+            out.write(chunk)
+          end
         end
       else
         # non-file field:
@@ -392,8 +395,7 @@ class Net::HTTPGenericRequest
       buf << "\r\n"
     end
     buf << "--#{boundary}--\r\n"
-    flush_buffer(out, buf, chunked_p)
-    out << "0\r\n\r\n" if chunked_p
+    flush_buffer(out, buf)
   end
 
   def quote_string(str, charset)
@@ -404,11 +406,8 @@ class Net::HTTPGenericRequest
     str.gsub(/[\\"]/, '\\\\\&')
   end
 
-  def flush_buffer(out, buf, chunked_p)
-    return unless buf
-    out << "%x\r\n"%buf.bytesize if chunked_p
-    out << buf
-    out << "\r\n" if chunked_p
+  def flush_buffer(out, buf)
+    out.write(buf)
     buf.clear
   end
 

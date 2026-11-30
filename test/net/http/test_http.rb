@@ -1052,7 +1052,7 @@ __EOM__
     build = ->(data, opt = {}) {
       req = Net::HTTP::Post.new('/')
       req.set_form(data, 'multipart/form-data')
-      out = +''
+      out = StringIO.new(+'')
       req.send(:encode_multipart_form_data, out, req.instance_variable_get(:@body_data), opt)
     }
     assert_raise(ArgumentError) { build.call([["foo\r\nX-Injected: 1", 'v']]) }
