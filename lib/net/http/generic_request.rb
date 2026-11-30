@@ -381,7 +381,7 @@ class Net::HTTPGenericRequest
         else
           # +out+ is an IO, and +value+ is an IO
           flush_buffer(out, buf)
-          while (chunk = value.read(4096))
+          while (chunk = value.read(256 * 1024))
             out.write(chunk)
           end
         end
