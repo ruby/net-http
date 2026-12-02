@@ -604,9 +604,14 @@ module Net::HTTPHeader
     when Range
       first = r.first
       last = r.end
-      last -= 1 if r.exclude_end?
+      if last.nil?
+        # An endless range such as 100.. runs to the end of the content.
+        last = -1
+      elsif r.exclude_end?
+        last -= 1
+      end
       if last == -1
-        rangestr = (first > 0 ? "#{first}-" : "-#{-first}")
+        rangestr = (first >= 0 ? "#{first}-" : "-#{-first}")
       else
         raise Net::HTTPHeaderSyntaxError, 'range.first is negative' if first < 0
         raise Net::HTTPHeaderSyntaxError, 'range.last is negative' if last < 0
