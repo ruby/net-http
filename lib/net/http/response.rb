@@ -185,7 +185,9 @@ class Net::HTTPResponse
       key = value = nil
       remaining = MAX_RESPONSE_HEADER_LENGTH
       while true
-        line = read_line(sock, MAX_RESPONSE_HEADER_LENGTH, true)
+        # A missing blank line is a truncated message, not the end of the
+        # headers (net-http#377). ignore_eof stays false.
+        line = read_line(sock, MAX_RESPONSE_HEADER_LENGTH)
         remaining -= line.bytesize
         raise Net::HTTPBadResponse, 'response header too large' if remaining < 0
         line = line.chomp
@@ -203,6 +205,8 @@ class Net::HTTPResponse
         end
       end
       yield key, value if key
+    rescue EOFError
+      raise Net::HTTPBadResponse, 'end of file reached before the end of the headers'
     end
   end
 
