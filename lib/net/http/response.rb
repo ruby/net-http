@@ -657,7 +657,12 @@ class Net::HTTPResponse
         chunk_data_io.read len, dest
       ensure
         total += len
-        @socket.read 2   # \r\n
+        # RFC 9112 requires CRLF after the chunk data. Anything else is
+        # left on the socket and is read as the next response (net-http#378).
+        term = @socket.read(2)
+        unless term == "\r\n"
+          raise Net::HTTPBadResponse, "wrong chunk terminator: #{term.inspect}"
+        end
       end
     end
     until self.class.read_line(@socket, MAX_RESPONSE_HEADER_LENGTH).chop.empty?
