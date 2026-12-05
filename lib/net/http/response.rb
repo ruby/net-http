@@ -154,7 +154,13 @@ class Net::HTTPResponse
       httpv, code, msg = read_status_line(sock)
       res = response_class(code).new(httpv, code, msg)
       each_response_header(sock) do |k,v|
-        res.add_field k, v
+        begin
+          res.add_field k, v
+        rescue ArgumentError => e
+          # Request validators raise ArgumentError. A response that fails
+          # them is a protocol error (net-http#379).
+          raise Net::HTTPBadResponse, e.message
+        end
       end
       res
     end
@@ -217,6 +223,9 @@ class Net::HTTPResponse
     @code         = code
     @message      = msg
     initialize_http_header nil
+    # One field may be as large as the whole response header. The sum is
+    # still capped by MAX_RESPONSE_HEADER_LENGTH while the headers are read.
+    @field_length_limit = MAX_RESPONSE_HEADER_LENGTH
     @body = nil
     @read = false
     @uri  = nil

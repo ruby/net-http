@@ -31,6 +31,35 @@ EOS
     assert_equal 'response header too large', e.message
   end
 
+  def test_response_header_value_may_exceed_the_request_limit
+    value = 'a' * (Net::HTTPHeader::MAX_FIELD_LENGTH + 1)
+    io = dummy_io(<<EOS)
+HTTP/1.1 200 OK
+X-Token: #{value}
+Content-Length: 0
+
+EOS
+    res = Net::HTTPResponse.read_new(io)
+    assert_equal value, res['x-token']
+  end
+
+  def test_response_header_name_too_long_is_a_protocol_error
+    name = 'B' * (Net::HTTPHeader::MAX_KEY_LENGTH + 1)
+    io = dummy_io("HTTP/1.1 200 OK\n#{name}: x\nContent-Length: 0\n\n")
+    e = assert_raise(Net::HTTPBadResponse) do
+      Net::HTTPResponse.read_new(io)
+    end
+    assert_match(/too long/, e.message)
+  end
+
+  def test_response_header_name_with_control_character_is_a_protocol_error
+    io = dummy_io("HTTP/1.1 200 OK\nX-Go\x01od: x\nContent-Length: 0\n\n")
+    e = assert_raise(Net::HTTPBadResponse) do
+      Net::HTTPResponse.read_new(io)
+    end
+    assert_match(/control characters/, e.message)
+  end
+
   def test_response_header_within_limit
     big_value = 'a' * (Net::HTTPHeader::MAX_FIELD_LENGTH - 100)
     count = (Net::HTTPResponse::MAX_RESPONSE_HEADER_LENGTH / big_value.bytesize) - 1

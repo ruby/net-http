@@ -268,6 +268,11 @@ module Net::HTTPHeader
   end
 
   # :stopdoc:
+  # Responses use a larger cap. The request cap stays MAX_FIELD_LENGTH.
+  private def field_length_limit
+    @field_length_limit || MAX_FIELD_LENGTH
+  end
+
   private def validate_field_name(key)
     if key.to_s.bytesize > MAX_KEY_LENGTH
       raise ArgumentError, "too long (#{key.to_s.bytesize} bytes) header: #{key.to_s[0, 30].inspect}..."
@@ -286,8 +291,8 @@ module Net::HTTPHeader
       @header[key.downcase.to_s] = ary
     else
       val = val.to_s # for compatibility use to_s instead of to_str
-      if val.bytesize > MAX_FIELD_LENGTH
-        raise ArgumentError, "header #{key} has too long field value: #{val.bytesize} bytes (limit #{MAX_FIELD_LENGTH})"
+      if val.bytesize > field_length_limit
+        raise ArgumentError, "header #{key} has too long field value: #{val.bytesize} bytes (limit #{field_length_limit})"
       end
       if val.b.count("\r\n") > 0
         raise ArgumentError, 'header field value cannot include CR/LF'
@@ -302,8 +307,8 @@ module Net::HTTPHeader
       val.each{|x| append_field_value(ary, x, key)}
     else
       val = val.to_s
-      if val.bytesize > MAX_FIELD_LENGTH
-        raise ArgumentError, "header #{key} has too long field value: #{val.bytesize} bytes (limit #{MAX_FIELD_LENGTH})"
+      if val.bytesize > field_length_limit
+        raise ArgumentError, "header #{key} has too long field value: #{val.bytesize} bytes (limit #{field_length_limit})"
       end
       if /[\r\n]/n.match?(val.b)
         raise ArgumentError, 'header field value cannot include CR/LF'
