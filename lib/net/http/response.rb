@@ -170,7 +170,9 @@ class Net::HTTPResponse
 
     def read_status_line(sock)
       str = read_line(sock, MAX_RESPONSE_HEADER_LENGTH).chop
-      m = /\AHTTP(?:\/(\d+\.\d+))?\s+(\d\d\d)(?:\s+(.*))?\z/in.match(str) or
+      # The version is required. "HTTP 200 OK" used to match with a nil
+      # version, and keep_alive? then raised NoMethodError (net-http#374).
+      m = /\AHTTP\/(\d+\.\d+)\s+(\d\d\d)(?:\s+(.*))?\z/in.match(str) or
         raise Net::HTTPBadResponse, "wrong status line: #{str.dump}"
       m.captures
     end
