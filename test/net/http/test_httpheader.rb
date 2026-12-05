@@ -512,6 +512,12 @@ class HTTPHeaderTest < Test::Unit::TestCase
     assert_equal({'charset' => 'iso-2022-jp'}, @c.type_params)
     @c.content_type = 'text'
     assert_equal({}, @c.type_params)
+    @c.content_type = 'text/html; charset'
+    assert_equal({}, @c.type_params)
+    @c.content_type = 'text/html; charset; boundary=foo'
+    assert_equal({'boundary' => 'foo'}, @c.type_params)
+    @c.content_type = 'text/html; charset='
+    assert_equal({'charset' => ''}, @c.type_params)
   end
 
   def test_set_content_type

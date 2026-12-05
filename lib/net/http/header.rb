@@ -795,12 +795,16 @@ module Net::HTTPHeader
   #   res['content-type'] # => "application/json; charset=utf-8"
   #   res.type_params     # => {"charset"=>"utf-8"}
   #
+  # A parameter with no <tt>=</tt>, such as <tt>text/html; charset</tt>,
+  # is ignored. An empty value, such as <tt>charset=</tt>, is kept.
+  #
   def type_params
     result = {}
     list = self['Content-Type'].to_s.split(';')
     list.shift
     list.each do |param|
-      k, v = *param.split('=', 2)
+      k, v = param.split('=', 2)
+      next unless v
       result[k.strip] = v.strip
     end
     result
