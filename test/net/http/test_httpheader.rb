@@ -342,6 +342,19 @@ class HTTPHeaderTest < Test::Unit::TestCase
     assert_equal 'bytes=0-499', @c['range']
   end
 
+  def test_range_endless
+    @c.range = (100..)
+    assert_equal 'bytes=100-', @c['range']
+    @c.range = (100...)
+    assert_equal 'bytes=100-', @c['range']
+    @c.range = (0..)
+    assert_equal 'bytes=0-', @c['range']
+    @c.range = (-5..)
+    assert_equal 'bytes=-5', @c['range']
+    @c.range = 0..-1
+    assert_equal 'bytes=0-', @c['range']
+  end
+
   def test_content_range
     @c['Content-Range'] = "bytes 0-499/1000"
     assert_equal 0..499, @c.content_range
