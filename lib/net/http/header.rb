@@ -801,6 +801,7 @@ module Net::HTTPHeader
     list.shift
     list.each do |param|
       k, v = *param.split('=', 2)
+      next unless v
       result[k.strip] = v.strip
     end
     result
