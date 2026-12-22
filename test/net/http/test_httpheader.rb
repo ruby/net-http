@@ -331,6 +331,14 @@ class HTTPHeaderTest < Test::Unit::TestCase
     try_invalid_range('abc-123')
   end
 
+  def test_range_linear_performance
+    pre = ->(n) {"bytes=1-1,#{" " * n}2-3"}
+    assert_linear_performance([1000, 8000, 64000], pre: pre) do |value|
+      @c["range"] = value
+      assert_equal([1..1, 2..3], @c.range)
+    end
+  end
+
   def try_range(r, s)
     @c['range'] = "bytes=#{s}"
     assert_equal r, @c.range
