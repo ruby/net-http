@@ -647,7 +647,7 @@ module Net::HTTPHeader
         raise Net::HTTPHeaderSyntaxError,
               "empty Content-Length value"
       end
-      lengths.concat(value.split(/\s*,\s*/, -1))
+      lengths.concat(value.split(/(?<!\s)\s*,\s*/, -1))
     end
     if lengths.uniq.size != 1
       raise Net::HTTPHeaderSyntaxError,
