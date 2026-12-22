@@ -2546,7 +2546,8 @@ module Net   #:nodoc:
               raise HTTPBadResponse, 'too many informational responses' if
                 informational_count > HTTPResponse::MAX_INFORMATIONAL_RESPONSES
             end
-          end while res.kind_of?(HTTPInformation)
+            # 101 is the last HTTP response on the connection.
+          end while res.kind_of?(HTTPInformation) && !res.kind_of?(HTTPSwitchProtocol)
 
           res.uri = req.uri
 
@@ -2575,7 +2576,7 @@ module Net   #:nodoc:
         raise
       end
 
-      @socket.close unless body_sent
+      @socket.close if !body_sent || res.kind_of?(HTTPSwitchProtocol)
       end_transport req, res
       finished = true
       res
