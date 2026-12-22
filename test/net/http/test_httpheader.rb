@@ -437,6 +437,14 @@ class HTTPHeaderTest < Test::Unit::TestCase
     assert_equal 7, @c.content_length
   end
 
+  def test_content_length_linear_performance
+    pre = ->(n) {"1#{" " * n}2,1"}
+    assert_linear_performance([1000, 8000, 64000], pre: pre) do |value|
+      @c["content-length"] = value
+      assert_raise(Net::HTTPHeaderSyntaxError) {@c.content_length}
+    end
+  end
+
   def try_content_length(len, str)
     @c['content-length'] = str
     assert_equal len, @c.content_length
