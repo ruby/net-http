@@ -166,6 +166,47 @@ class TestNetHTTP < Test::Unit::TestCase
     server&.close
   end
 
+  def test_bad_chunk_terminator_closes_connection
+    server = TCPServer.new('127.0.0.1', 0)
+    completed = false
+    th = Thread.new do
+      2.times do |i|
+        sock = server.accept
+        begin
+          while (line = sock.gets) && line != "\r\n"; end
+          if i == 0
+            sock.write(
+              "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" \
+              "5\r\nhelloXX0\r\n\r\n" \
+              "HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nforged"
+            )
+          else
+            sock.write(
+              "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nlegit"
+            )
+          end
+        ensure
+          sock.close
+        end
+      end
+    end
+    TestNetHTTPUtils.clean_http_proxy_env do
+      Net::HTTP.start('127.0.0.1', server.addr[1]) do |http|
+        assert_raise(Net::HTTPBadResponse) do
+          http.get('/first')
+        end
+        assert_predicate http.instance_variable_get(:@socket), :closed?
+        res = http.get('/second')
+        assert_equal 'legit', res.body
+      end
+    end
+    completed = true
+  ensure
+    th&.kill unless completed
+    th&.join
+    server&.close
+  end
+
   def test_proxy_from_env_ENV
     TestNetHTTPUtils.clean_http_proxy_env do
       ENV['http_proxy'] = 'http://proxy.example:8000'
