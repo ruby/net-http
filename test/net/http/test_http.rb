@@ -338,6 +338,15 @@ module TestNetHTTP_version_1_1_methods
     assert_equal false, h.instance_variable_get(:@proxy_from_env)
   end
 
+  def test_s_start_with_ipaddr
+    @server.mount_proc('/host') { |req, res| res.body = req.headers['Host'] }
+    port = config('port')
+    Net::HTTP.start('example.invalid', port, nil, ipaddr: config('host')) do |http|
+      assert_equal config('host'), http.ipaddr
+      assert_equal "example.invalid:#{port}", http.get('/host').body
+    end
+  end
+
   def test_s_get
     assert_equal $test_net_http_data,
         Net::HTTP.get(config('host'), '/', config('port'))
