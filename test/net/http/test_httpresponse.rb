@@ -166,6 +166,70 @@ EOS
     end
   end
 
+  def test_chunk_terminator
+    ["XX", "\r ", "\r\r", "  ", "\n"].each do |term|
+      raw = "HTTP/1.1 200 OK\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n" \
+            "5\r\nhello#{term}0\r\n\r\n"
+      io = Net::BufferedIO.new(StringIO.new(raw))
+      res = Net::HTTPResponse.read_new(io)
+      e = assert_raise(Net::HTTPBadResponse, term.inspect) do
+        res.reading_body(io, true) {}
+      end
+      assert_match(/wrong chunk terminator/, e.message)
+    end
+
+    raw = "HTTP/1.1 200 OK\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n" \
+          "5\r\nhello\r\n3\r\nbarXX0\r\n\r\n"
+    io = Net::BufferedIO.new(StringIO.new(raw))
+    res = Net::HTTPResponse.read_new(io)
+    e = assert_raise(Net::HTTPBadResponse) do
+      res.reading_body(io, true) {}
+    end
+    assert_match(/wrong chunk terminator/, e.message)
+
+    ["5\r\nhello", "5\r\nhello\r"].each do |truncated|
+      raw = "HTTP/1.1 200 OK\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n" \
+            "#{truncated}"
+      io = Net::BufferedIO.new(StringIO.new(raw))
+      res = Net::HTTPResponse.read_new(io)
+      assert_raise(EOFError, truncated.inspect) do
+        res.reading_body(io, true) {}
+      end
+    end
+  end
+
+  def test_read_chunked_early_exit
+    chunk = "a" * (Net::BufferedIO::BUFSIZE * 2)
+    raw = "HTTP/1.1 200 OK\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n" \
+          "#{chunk.bytesize.to_s(16)}\r\n#{chunk}\r\n0\r\n\r\n"
+
+    io = Net::BufferedIO.new(StringIO.new(raw))
+    res = Net::HTTPResponse.read_new(io)
+    chunks = 0
+    assert_nothing_raised do
+      catch(:stop) do
+        res.reading_body(io, true) do
+          res.read_body do |_s|
+            chunks += 1
+            throw :stop
+          end
+        end
+      end
+    end
+    assert_equal 1, chunks
+
+    io = Net::BufferedIO.new(StringIO.new(raw))
+    res = Net::HTTPResponse.read_new(io)
+    err_class = Class.new(StandardError)
+    assert_raise(err_class) do
+      res.reading_body(io, true) do
+        res.read_body do |_s|
+          raise err_class, "stop"
+        end
+      end
+    end
+  end
+
   def test_read_body_chunked_is_final_transfer_coding
     io = dummy_io(<<EOS)
 HTTP/1.1 200 OK

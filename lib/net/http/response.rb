@@ -646,18 +646,16 @@ class Net::HTTPResponse
   # See RFC 2616 section 3.6.1 for definitions
 
   def read_chunked(dest, chunk_data_io) # :nodoc:
-    total = 0
     while true
       line = self.class.read_line(@socket, MAX_RESPONSE_HEADER_LENGTH).chop
       hexlen = line.slice(/\A\h+(?=[ \t]*(?:;|\r?\z))/) or
           raise Net::HTTPBadResponse, "wrong chunk size line: #{line}"
       len = hexlen.hex
       break if len == 0
-      begin
-        chunk_data_io.read len, dest
-      ensure
-        total += len
-        @socket.read 2   # \r\n
+      chunk_data_io.read len, dest
+      terminator = @socket.read(2)
+      unless terminator == "\r\n"
+        raise Net::HTTPBadResponse, "wrong chunk terminator: #{terminator.inspect}"
       end
     end
     until self.class.read_line(@socket, MAX_RESPONSE_HEADER_LENGTH).chop.empty?
