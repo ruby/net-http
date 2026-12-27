@@ -2595,13 +2595,21 @@ module Net   #:nodoc:
           @socket.close
           connect
         elsif @socket.io.to_io.wait_readable(0)
-          # Check for EOF without blocking.
+          # Check for EOF or unexpected data without blocking.
           # With TLS 1.3, servers may send NewSessionTicket after responses,
           # making the socket appear readable when only handshake data is
           # pending. Using eof? here would block waiting for app data.
           # See: https://bugs.ruby-lang.org/issues/19017
-          if eof_without_blocking?
+          case @socket.io.read_nonblock(1, exception: false)
+          when :wait_readable, :wait_writable
+            # The connection can be used.
+          when nil
             debug "Conn close because of EOF"
+            @socket.close
+            connect
+          else
+            # It would be read as the response to this request.
+            debug "Conn close because of unexpected data"
             @socket.close
             connect
           end
@@ -2624,25 +2632,16 @@ module Net   #:nodoc:
       elsif not res.body and @close_on_empty_response
         debug 'Conn close'
         @socket.close
+      elsif @socket.__send__(:rbuf_size) > 0
+        # It would be read as the response to the next request.
+        debug 'Conn close because of unexpected data after the response'
+        @socket.close
       elsif keep_alive?(req, res)
         debug 'Conn keep-alive'
         @last_communicated = Process.clock_gettime(Process::CLOCK_MONOTONIC)
       else
         debug 'Conn close'
         @socket.close
-      end
-    end
-
-    def eof_without_blocking?
-      result = @socket.io.read_nonblock(1, exception: false)
-      case result
-      when nil
-        true
-      when :wait_readable, :wait_writable
-        false
-      when String
-        @socket.io.ungetc(result)
-        false
       end
     end
 
