@@ -725,8 +725,6 @@ module Net
     # :stopdoc:
     VERSION: String
 
-    Revision: untyped
-
     HTTPVersion: String
 
     HAVE_ZLIB: bool
@@ -1279,6 +1277,12 @@ module Net
     #
     attr_accessor keep_alive_timeout: Float | Integer
 
+    # <!-- rdoc-file=lib/net/http.rb -->
+    # Sets or returns whether to ignore end-of-file when reading a response body
+    # with <code>Content-Length</code> headers; initially `true`.
+    #
+    attr_accessor ignore_eof: boolish
+
     # <!--
     #   rdoc-file=lib/net/http.rb
     #   - started?()
@@ -1524,6 +1528,11 @@ module Net
     # Net::HTTP@Proxy+Server.
     #
     attr_reader self.proxy_pass: String?
+
+    # <!-- rdoc-file=lib/net/http.rb -->
+    # Use SSL when talking to the proxy. If Net::HTTP does not use a proxy, nil.
+    #
+    attr_reader self.proxy_use_ssl: untyped
 
     # <!--
     #   rdoc-file=lib/net/http.rb
@@ -2187,6 +2196,7 @@ module Net
     #   - body_exist?()
     # -->
     #
+    %a{deprecated: Use response_body_permitted? instead}
     def body_exist?: () -> bool
 
     # <!-- rdoc-file=lib/net/http/generic_request.rb -->
@@ -2539,10 +2549,10 @@ module Net
 
     # <!--
     #   rdoc-file=lib/net/http/header.rb
-    #   - append_field_value(ary, val)
+    #   - append_field_value(ary, val, key)
     # -->
     #
-    def append_field_value: (untyped ary, untyped val) -> void
+    def append_field_value: (untyped ary, untyped val, untyped key) -> void
 
     public
 
@@ -4021,6 +4031,18 @@ module Net
     # header from the user.
     #
     attr_accessor decode_content: bool
+
+    # <!-- rdoc-file=lib/net/http/response.rb -->
+    # Returns the value set by body_encoding=, or `false` if none; see
+    # #body_encoding=.
+    #
+    attr_reader body_encoding: Encoding | bool | nil
+
+    # <!-- rdoc-file=lib/net/http/response.rb -->
+    # Whether to ignore EOF when reading bodies with a specified Content-Length
+    # header.
+    #
+    attr_reader ignore_eof: boolish
 
     # <!--
     #   rdoc-file=lib/net/http/response.rb
@@ -5600,6 +5622,17 @@ module Net
     CODE_CLASS_TO_OBJ: Hash[untyped, untyped]
 
     CODE_TO_OBJ: Hash[untyped, untyped]
+
+    # <!-- rdoc-file=lib/net/http/response.rb -->
+    # The maximum number of informational (1xx) responses accepted before the final
+    # response.
+    #
+    MAX_INFORMATIONAL_RESPONSES: Integer
+
+    # <!-- rdoc-file=lib/net/http/response.rb -->
+    # The maximum total size in bytes of the response header.
+    #
+    MAX_RESPONSE_HEADER_LENGTH: Integer
   end
 
   HTTP::STATUS_CODES: Hash[Integer, String]

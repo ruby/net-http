@@ -110,6 +110,13 @@ class NetSingletonTest < Test::Unit::TestCase
                      Net::HTTP, :new, 'www.ruby-lang.org', 80, nil, nil, nil, nil, nil
   end
 
+  def test_proxy_use_ssl
+    assert_send_type "() -> untyped",
+                     Net::HTTP, :proxy_use_ssl
+    assert_send_type "() -> untyped",
+                     Net::HTTP::Proxy('proxy.example.com', 8080, nil, nil, true), :proxy_use_ssl
+  end
+
   def test_start
     assert_send_type "(String, Integer) -> Net::HTTP",
                      Net::HTTP, :start, 'www.ruby-lang.org', 80
@@ -208,6 +215,13 @@ class NetInstanceTest < Test::Unit::TestCase
   def test_keep_alive_timeout
     assert_send_type "() -> Integer",
                      TestNet.new, :keep_alive_timeout
+  end
+
+  def test_ignore_eof
+    assert_send_type "() -> bool",
+                     Net::HTTP.new("localhost", 80), :ignore_eof
+    assert_send_type "(bool) -> bool",
+                     Net::HTTP.new("localhost", 80), :ignore_eof=, false
   end
 
   def test_started_?
@@ -592,6 +606,22 @@ class TestInstanceNetHTTPResponse < Test::Unit::TestCase
                      Foo.success, :uri
     assert_send_type "() -> bool",
                      Foo.success, :decode_content
+  end
+
+  def test_body_encoding
+    assert_send_type "() -> bool",
+                     Foo.success, :body_encoding
+  end
+
+  def test_ignore_eof
+    res = Net::HTTPOK.new("1.1", "200", "OK")
+    assert_send_type "() -> bool",
+                     res, :ignore_eof
+  end
+
+  def test_limit_constants
+    assert_const_type "Integer", "Net::HTTPResponse::MAX_INFORMATIONAL_RESPONSES"
+    assert_const_type "Integer", "Net::HTTPResponse::MAX_RESPONSE_HEADER_LENGTH"
   end
 
   def test_manipulation_function
