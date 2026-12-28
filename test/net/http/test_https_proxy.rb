@@ -99,4 +99,39 @@ class HTTPSProxyTest < Test::Unit::TestCase
       assert_join_threads([client_thread, server_thread])
     }
   end
+
+  def test_https_proxy_ssl_connection_for_http
+    TCPServer.open("127.0.0.1", 0) {|tcpserver|
+      ctx = OpenSSL::SSL::SSLContext.new
+      ctx.key = OpenSSL::PKey.read(read_fixture("server.key"))
+      ctx.cert = OpenSSL::X509::Certificate.new(read_fixture("server.crt"))
+      serv = OpenSSL::SSL::SSLServer.new(tcpserver, ctx)
+
+      _, port, _, _ = serv.addr
+      client_thread = Thread.new {
+        proxy = Net::HTTP.Proxy("127.0.0.1", port, 'user', 'password', true)
+        http = proxy.new("foo.example.org", 8000)
+        http.start {
+          assert_equal("1", http.get("/1").body)
+          assert_equal("2", http.get("/2").body)
+        }
+      }
+      server_thread = Thread.new {
+        sock = serv.accept
+        begin
+          2.times {|i|
+            proxy_request = sock.gets("\r\n\r\n")
+            assert_operator(proxy_request, :start_with?,
+              "GET http://foo.example.org:8000/#{i + 1} HTTP/1.1\r\n")
+            assert_include(proxy_request,
+              "\r\nProxy-Authorization: Basic dXNlcjpwYXNzd29yZA==\r\n")
+            sock.write("HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\n#{i + 1}")
+          }
+        ensure
+          sock.close
+        end
+      }
+      assert_join_threads([client_thread, server_thread])
+    }
+  end
 end
