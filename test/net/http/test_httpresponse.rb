@@ -31,6 +31,15 @@ EOS
     assert_equal 'response header too large', e.message
   end
 
+  def test_response_header_line_linear_performance
+    pre = ->(n) {"HTTP/1.1 200 OK\nX#{" " * n}y: 1\n\n"}
+    assert_linear_performance([2000, 8000, 64000], pre: pre) do |header|
+      io = dummy_io(header)
+      # The name is rejected as too long after the line is split.
+      assert_raise(ArgumentError) {Net::HTTPResponse.read_new(io)}
+    end
+  end
+
   def test_response_header_within_limit
     big_value = 'a' * (Net::HTTPHeader::MAX_FIELD_LENGTH - 100)
     count = (Net::HTTPResponse::MAX_RESPONSE_HEADER_LENGTH / big_value.bytesize) - 1
