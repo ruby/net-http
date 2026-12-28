@@ -1038,3 +1038,20 @@ private
     Net::BufferedIO.new(EndlessDataIO.new(prefix.gsub(/\n/, "\r\n")))
   end
 end
+
+class HTTPResponseTest
+  def test_whitespace_before_colon_in_response_header
+    tab = 9.chr
+    [
+      'Content-Length : 5',
+      "Transfer-Encoding#{tab}: chunked",
+      ': value',
+      "#{tab}X-Test: value",
+    ].each do |header|
+      io = dummy_io(['HTTP/1.1 200 OK', header, '', 'hello', ''].join(10.chr))
+      assert_raise(Net::HTTPBadResponse) do
+        Net::HTTPResponse.read_new(io)
+      end
+    end
+  end
+end
