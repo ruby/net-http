@@ -198,8 +198,9 @@ class Net::HTTPResponse
           end
         else
           yield key, value if key
-          key, value = line.strip.split(/\s*:\s*/, 2)
-          raise Net::HTTPBadResponse, 'wrong header line format' if value.nil?
+          key, value = line.split(':', 2) 
+          value = value.strip if value
+          raise Net::HTTPBadResponse, 'wrong header line format' if value.nil? || key.empty? || key != key.strip
         end
       end
       yield key, value if key
