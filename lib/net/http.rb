@@ -1718,9 +1718,19 @@ module Net   #:nodoc:
       s.setsockopt(Socket::IPPROTO_TCP, Socket::TCP_NODELAY, 1)
       debug "opened"
       if proxy? && @proxy_use_ssl
-        s = OpenSSL::SSL::SSLSocket.new(s)
+        proxy_ssl_context = OpenSSL::SSL::SSLContext.new
+        proxy_ssl_context.set_params
+        case proxy_address
+        when IPV4_ADDRESS, IPV6_ADDRESS
+          proxy_ssl_context.verify_hostname = false
+        else
+          proxy_ssl_hostname = proxy_address
+        end
+        s = OpenSSL::SSL::SSLSocket.new(s, proxy_ssl_context)
         s.sync_close = true
+        s.hostname = proxy_ssl_hostname if proxy_ssl_hostname
         ssl_socket_connect(s, @open_timeout)
+        s.post_connection_check(proxy_address)
       end
       if use_ssl?
         if proxy?
