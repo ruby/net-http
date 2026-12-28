@@ -110,6 +110,9 @@ module Net
   # The <tt>Switching Protocol<tt> response indicates that the server has received
   # a request to switch protocols, and has agreed to do so.
   #
+  # Net::HTTP returns this response like a final response,
+  # and closes the connection because it does not speak the new protocol.
+  #
   # :include: doc/net-http/included_getters.rdoc
   #
   # References:

@@ -1353,36 +1353,75 @@ class TestNetHTTPContinue < Test::Unit::TestCase
 end
 
 class TestNetHTTPSwitchingProtocols < Test::Unit::TestCase
-  CONFIG = {
-    'host' => '127.0.0.1',
-    'proxy_host' => nil,
-    'proxy_port' => nil,
-    'chunked' => true,
-  }
+  SWITCHING_PROTOCOLS = "HTTP/1.1 101 Switching Protocols\r\n" \
+    "Upgrade: foo\r\nConnection: Upgrade\r\n\r\n"
 
-  include TestNetHTTPUtils
-
-  def logfile
-    @debug = StringIO.new('')
-  end
-
-  def mount_proc(&block)
-    @server.mount('/continue', block.to_proc)
-  end
-
-  def test_info
-    mount_proc {|req, res|
-      req.instance_variable_get(:@socket) << "HTTP/1.1 101 Switching Protocols\r\n\r\n"
-      res.body = req.query['body']
+  # Responds to the first request with 101 followed by +trailing+, and to the
+  # other requests with their request line.
+  def start(trailing = '')
+    server = TCPServer.new('127.0.0.1', 0)
+    th = Thread.new {
+      first = true
+      loop do
+        sock = server.accept
+        while line = sock.gets
+          length = 0
+          while (header = sock.gets) && header != "\r\n"
+            length = $1.to_i if /\Acontent-length: *(\d+)/i =~ header
+          end
+          if first
+            first = false
+            sock << SWITCHING_PROTOCOLS + trailing
+          else
+            sock.read(length)
+            sock << "HTTP/1.1 200 OK\r\nContent-Length: #{line.bytesize}\r\n\r\n#{line}"
+          end
+        end
+      rescue SystemCallError
+        # the client may have reset the connection
+      ensure
+        sock&.close
+      end
     }
+    http = Net::HTTP.new('127.0.0.1', server.addr[1], nil)
+    http.read_timeout = EnvUtil.apply_timeout_scale(5)
+    http.max_retries = 0
+    http.start { yield http }
+  ensure
+    th&.kill
+    th&.join
+    server&.close
+  end
+
+  def assert_switching_protocols(http, res)
+    assert_kind_of(Net::HTTPSwitchProtocol, res)
+    assert_equal('foo', res['upgrade'])
+    assert_nil(res.body)
+    assert_equal("GET /second HTTP/1.1\r\n", http.get('/second').body)
+  end
+
+  def test_upgrade
     start {|http|
-      http.continue_timeout = 0.2
-      http.request_post('/continue', 'body=BODY',
-                        'content-type' => 'application/x-www-form-urlencoded') {|res|
-        assert_equal('BODY', res.read_body)
-      }
+      res = http.get('/first', 'upgrade' => 'foo', 'connection' => 'Upgrade')
+      assert_switching_protocols(http, res)
     }
-    assert_match(/HTTP\/1.1 101 Switching Protocols/, @debug.string)
+  end
+
+  def test_unexpected
+    start("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nwrong") {|http|
+      yielded = nil
+      res = http.request_get('/first') {|r| yielded = r }
+      assert_same(res, yielded)
+      assert_switching_protocols(http, res)
+    }
+  end
+
+  def test_expect_continue
+    start("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nwrong") {|http|
+      http.continue_timeout = EnvUtil.apply_timeout_scale(5)
+      res = http.request_put('/first', 'data', 'expect' => '100-continue')
+      assert_switching_protocols(http, res)
+    }
   end
 end
 
@@ -1406,6 +1445,18 @@ class TestNetHTTPInformationalResponses < Test::Unit::TestCase
     mount_informational 3
     start {|http|
       res = http.get('/info')
+      assert_equal('BODY', res.body)
+    }
+  end
+
+  def test_early_hints
+    @server.mount('/info', proc {|req, res|
+      req.instance_variable_get(:@socket) << "HTTP/1.1 103 Early Hints\r\n\r\n"
+      res.body = 'BODY'
+    })
+    start {|http|
+      res = http.get('/info')
+      assert_equal('200', res.code)
       assert_equal('BODY', res.body)
     }
   end
