@@ -1512,6 +1512,7 @@ class TestNetHTTPKeepAlive < Test::Unit::TestCase
     def initialize(success_after: nil)
       @success_after = success_after
       @count = 0
+      @headers_pending = false
     end
     def close
     end
@@ -1521,11 +1522,15 @@ class TestNetHTTPKeepAlive < Test::Unit::TestCase
     end
     def readuntil(terminator, ignore_eof = false, limit: nil)
       raise "unexpected terminator #{terminator.dump}" unless terminator == "\n"
-      # A header read ends the headers at once. Every other read is the
-      # status line of a fresh attempt, which is what count measures.
-      return "" if ignore_eof
+      # Each attempt reads a status line, which is what count measures. The
+      # successful attempt then reads the blank line that ends its headers.
+      if @headers_pending
+        @headers_pending = false
+        return "\n"
+      end
       @count += 1
       if @success_after && @success_after <= @count
+        @headers_pending = true
         "HTTP/1.1 200 OK\n"
       else
         raise Errno::ECONNRESET
