@@ -299,7 +299,7 @@ module TestNetHTTPUtils
     else
       content_type = $test_net_http_data_type
     end
-    response = "HTTP/1.1 200 OK\r\nContent-Type: #{content_type}\r\nContent-Length: #{$test_net_http_data.bytesize}"
+    response = "HTTP/1.1 200 OK\r\nContent-Type: #{content_type}\r\nContent-Length: #{$test_net_http_data.bytesize}\r\nConnection: close\r\n\r\n"
     socket.print(response)
   end
 

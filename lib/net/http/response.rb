@@ -159,8 +159,8 @@ class Net::HTTPResponse
       res
     end
 
-    def read_line(sock, limit, ignore_eof = false)   #:nodoc: internal use only
-      sock.readuntil("\n", ignore_eof, limit: limit)
+    def read_line(sock, limit)   #:nodoc: internal use only
+      sock.readuntil("\n", limit: limit)
     rescue Net::ReadLimitExceeded
       raise Net::HTTPBadResponse, 'response line too long'
     end
@@ -185,7 +185,7 @@ class Net::HTTPResponse
       key = value = nil
       remaining = MAX_RESPONSE_HEADER_LENGTH
       while true
-        line = read_line(sock, MAX_RESPONSE_HEADER_LENGTH, true)
+        line = read_line(sock, MAX_RESPONSE_HEADER_LENGTH)
         remaining -= line.bytesize
         raise Net::HTTPBadResponse, 'response header too large' if remaining < 0
         line = line.chomp

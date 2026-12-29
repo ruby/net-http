@@ -57,6 +57,34 @@ EOS
     end
   end
 
+  def test_eof_after_status_line
+    io = dummy_io("HTTP/1.1 200 OK\n")
+    assert_raise(EOFError) do
+      Net::HTTPResponse.read_new(io)
+    end
+  end
+
+  def test_eof_after_header_line
+    io = dummy_io("HTTP/1.1 200 OK\nContent-Type: application/json\n")
+    assert_raise(EOFError) do
+      Net::HTTPResponse.read_new(io)
+    end
+  end
+
+  def test_eof_inside_header_line
+    io = dummy_io("HTTP/1.1 200 OK\nX-Classification: malic")
+    assert_raise(EOFError) do
+      Net::HTTPResponse.read_new(io)
+    end
+  end
+
+  def test_eof_inside_blank_line_after_headers
+    io = dummy_io("HTTP/1.1 200 OK\nContent-Type: application/json\n\r")
+    assert_raise(EOFError) do
+      Net::HTTPResponse.read_new(io)
+    end
+  end
+
   def test_read_body_content_range_without_content_length
     io = dummy_io(<<EOS)
 HTTP/1.1 206 Partial Content

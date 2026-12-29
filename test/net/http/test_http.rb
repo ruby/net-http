@@ -1512,6 +1512,7 @@ class TestNetHTTPKeepAlive < Test::Unit::TestCase
     def initialize(success_after: nil)
       @success_after = success_after
       @count = 0
+      @headers_pending = false
     end
     def close
     end
@@ -1521,11 +1522,15 @@ class TestNetHTTPKeepAlive < Test::Unit::TestCase
     end
     def readuntil(terminator, ignore_eof = false, limit: nil)
       raise "unexpected terminator #{terminator.dump}" unless terminator == "\n"
-      # A header read ends the headers at once. Every other read is the
-      # status line of a fresh attempt, which is what count measures.
-      return "" if ignore_eof
+      # Each attempt reads a status line, which is what count measures. The
+      # successful attempt then reads the blank line that ends its headers.
+      if @headers_pending
+        @headers_pending = false
+        return "\n"
+      end
       @count += 1
       if @success_after && @success_after <= @count
+        @headers_pending = true
         "HTTP/1.1 200 OK\n"
       else
         raise Errno::ECONNRESET
@@ -1719,6 +1724,59 @@ class TestNetHTTPKeepAlive < Test::Unit::TestCase
         }
       end
     end
+  end
+
+  def test_eof_inside_response_headers_retries_idempotent_request
+    connections = serve_truncated_headers_once {|http|
+      assert_equal('complete', http.get('/').body)
+    }
+    assert_equal(2, connections)
+  end
+
+  def test_eof_inside_response_headers_raises_for_non_idempotent_request
+    connections = serve_truncated_headers_once {|http|
+      assert_raise(EOFError) { http.post('/', 'body') }
+    }
+    assert_equal(1, connections)
+  end
+
+  # Serves a response cut off inside its header section on the first
+  # connection, and a complete response on every later one. Yields a
+  # Net::HTTP for the server with ignore_eof set, since that setting must
+  # not cover the header section. Returns the number of connections the
+  # server accepted.
+  def serve_truncated_headers_once
+    connections = 0
+    TCPServer.open('127.0.0.1', 0) {|server|
+      th = Thread.new do
+        loop do
+          sock = server.accept
+          connections += 1
+          begin
+            head = sock.gets("\r\n\r\n") or next
+            length = head[/^Content-Length:\s*(\d+)/i, 1]
+            sock.read(length.to_i) if length
+            if connections == 1
+              sock.write("HTTP/1.1 200 OK\r\nX-Classification: malic")
+            else
+              sock.write("HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\ncomplete")
+            end
+          rescue Errno::ECONNRESET, Errno::ECONNABORTED
+          ensure
+            sock.close
+          end
+        end
+      end
+      begin
+        http = Net::HTTP.new('127.0.0.1', server.addr[1])
+        http.ignore_eof = true
+        yield http
+      ensure
+        th.kill
+        th.join
+      end
+    }
+    connections
   end
 
   def test_keep_alive_server_close
