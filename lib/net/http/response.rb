@@ -170,7 +170,7 @@ class Net::HTTPResponse
 
     def read_status_line(sock)
       str = read_line(sock, MAX_RESPONSE_HEADER_LENGTH).chop
-      m = /\AHTTP(?:\/(\d+\.\d+))?\s+(\d\d\d)(?:\s+(.*))?\z/in.match(str) or
+      m = /\AHTTP\/(\d+\.\d+)\s+(\d\d\d)(?:\s+(.*))?\z/in.match(str) or
         raise Net::HTTPBadResponse, "wrong status line: #{str.dump}"
       m.captures
     end
