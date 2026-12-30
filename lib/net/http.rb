@@ -2636,6 +2636,11 @@ module Net   #:nodoc:
         # It would be read as the response to the next request.
         debug 'Conn close because of unexpected data after the response'
         @socket.close
+      elsif HTTPResetContent === res and res['content-length'] != '0'
+        # A server must not generate content in a 205 response, so do not
+        # reuse the connection unless the response says that there is none.
+        debug 'Conn close'
+        @socket.close
       elsif keep_alive?(req, res)
         debug 'Conn keep-alive'
         @last_communicated = Process.clock_gettime(Process::CLOCK_MONOTONIC)
