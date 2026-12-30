@@ -1533,6 +1533,9 @@ class TestNetHTTPKeepAlive < Test::Unit::TestCase
     end
     def read_all(_)
     end
+    def rbuf_size
+      0
+    end
   end
 
   def test_http_retry_success
@@ -1666,6 +1669,59 @@ class TestNetHTTPKeepAlive < Test::Unit::TestCase
         assert_kind_of Net::HTTPResponse, res
       end
     }
+  end
+
+  def test_keep_alive_unexpected_data
+    unexpected = "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nunexpected"
+    {
+      'with the response' => ["HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok" + unexpected],
+      'after a response without a body' => ["HTTP/1.1 204 No Content\r\n\r\n" + unexpected],
+      'while the connection is idle' => ["HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok", unexpected],
+    }.each do |message, (response, later)|
+      connections = 0
+      idle = Thread::Queue.new
+      sent = Thread::Queue.new
+      TCPServer.open('127.0.0.1', 0) {|server|
+        th = Thread.new do
+          2.times do
+            sock = server.accept
+            connections += 1
+            sock.gets("\r\n\r\n")
+            if connections == 1
+              sock.write(response)
+              if later
+                idle.pop
+                sock.write(later)
+              end
+              sent << true
+              # Wait for the client to close the connection.
+              begin
+                sock.read
+              rescue Errno::ECONNRESET, Errno::ECONNABORTED
+              end
+            else
+              sock.write("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nsecond")
+            end
+            sock.close
+          end
+        end
+        begin
+          http = Net::HTTP.new('127.0.0.1', server.addr[1])
+          http.max_retries = 0
+          http.start do
+            http.get('/first')
+            idle << true
+            sent.pop
+            sleep 0.1 if later
+            assert_equal('second', http.get('/second').body, message)
+          end
+          assert_equal(2, connections, message)
+        ensure
+          th.kill
+          th.join
+        end
+      }
+    end
   end
 
   def test_keep_alive_reset_content_and_use_proxy
