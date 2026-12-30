@@ -925,6 +925,20 @@ EOS
     assert_equal('', res.message)
   end
 
+  def test_status_line_without_http_version
+    ["HTTP 200 OK", "HTTP 200", "http 404 Not Found"].each do |line|
+      io = dummy_io(<<EOS)
+#{line}
+Content-Length: 0
+
+EOS
+      e = assert_raise(Net::HTTPBadResponse, line) do
+        Net::HTTPResponse.read_new(io)
+      end
+      assert_match(/wrong status line/, e.message)
+    end
+  end
+
   def test_normal_status_line
     io = dummy_io(<<EOS)
 HTTP/1.1 200 OK
