@@ -1052,6 +1052,39 @@ __EOM__
       build.call([['f', 'v', {filename: 'a', content_type: :"text/plain"}]])
     end
   end
+
+  def test_set_form_multipart_scalar_values
+    build = ->(data) {
+      req = Net::HTTP::Post.new('/')
+      req.set_form(data, 'multipart/form-data')
+      out = +''
+      req.send(:encode_multipart_form_data, out, req.instance_variable_get(:@body_data),
+               boundary: 'BOUNDARY')
+      out
+    }
+    expected = <<~'__EOM__'.gsub(/\n/, "\r\n")
+      --BOUNDARY
+      Content-Disposition: form-data; name="empty"
+
+
+      --BOUNDARY
+      Content-Disposition: form-data; name="count"
+
+      123
+      --BOUNDARY
+      Content-Disposition: form-data; name="flag"
+
+      true
+      --BOUNDARY
+      Content-Disposition: form-data; name="file"; filename="a"
+      Content-Type: application/octet-stream
+
+      456
+      --BOUNDARY--
+    __EOM__
+    assert_equal(expected, build.call(
+      [['empty'], ['count', 123], [:flag, true], ['file', 456, {filename: 'a'}]]))
+  end
 end
 
 class TestNetHTTP_v1_2 < Test::Unit::TestCase
