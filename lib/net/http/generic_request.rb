@@ -383,7 +383,7 @@ class Net::HTTPGenericRequest
           "Content-Type: #{type}\r\n\r\n"
         if !out.respond_to?(:write) || !value.respond_to?(:read)
           # if +out+ is not an IO or +value+ is not an IO
-          buf << (value.respond_to?(:read) ? value.read : value)
+          buf << (value.respond_to?(:read) ? value.read.to_s : value.to_s)
         elsif value.respond_to?(:size) && chunked_p
           # if +out+ is an IO and +value+ is a File, use IO.copy_stream
           flush_buffer(out, buf, chunked_p)
@@ -404,7 +404,7 @@ class Net::HTTPGenericRequest
         #   resource that correspond to non-file fields must not have a
         #   Content-Type header specified."
         buf << "Content-Disposition: form-data; name=\"#{key}\"\r\n\r\n"
-        buf << (value.respond_to?(:read) ? value.read : value)
+        buf << (value.respond_to?(:read) ? value.read.to_s : value.to_s)
       end
       buf << "\r\n"
     end
@@ -414,6 +414,7 @@ class Net::HTTPGenericRequest
   end
 
   def quote_string(str, charset)
+    str = str.to_s
     str = str.encode(charset, fallback:->(c){'&#%d;'%c.encode("UTF-8").ord}) if charset
     if /[\r\n]/.match?(str)
       raise ArgumentError, "multipart field name or filename cannot include CR/LF"
